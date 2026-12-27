@@ -1,0 +1,10 @@
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌
+pub from Rattle.dsp_core.specs.Lanes use U64_MOD
+from std.List use List, [], ◌∷◌
+
+abbrev pub align_up_div_spec : ℕ → ℕ → ℕ
+align_up_div_spec off shift = ((off + 2 ^ shift - 1) / 2 ^ shift) * 2 ^ shift
+
+abbrev pub scan_acc_u64 : ℕ → List ℕ → ℕ
+scan_acc_u64 acc [] = acc
+scan_acc_u64 acc (x ∷ xs) = scan_acc_u64 ((acc + x) % U64_MOD) xs

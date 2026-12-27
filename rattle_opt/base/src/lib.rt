@@ -1,0 +1,125 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! Base Regime A reference kernels for AdaptiveCpp host group scan scratch
+//! alignment and sequential leader exclusive/inclusive prefix scans.
+
+ghost { from native.List use get_elem? };
+ghost { from Rattle.dsp_core.specs.Lanes use U64_MOD };
+
+#[inline(never)]
+pub fn align_up_div(offset: u64, shift: u32) -> u64
+    requires { (shift ≤ 7) × (offset + 2 ^ shift < U64_MOD) }
+    ensures exact { result ≡ specs.align_up_div_spec offset shift }
+    ensures no_overlap { offset ≤ result }
+    ensures aligned { result % 2 ^ shift ≡ 0 }
+    ensures minimal_pad { result < offset + 2 ^ shift }
+{
+    let align: u64 = 1u64 << shift;
+    ((offset + align - 1u64) / align) * align
+}
+
+#[inline(never)]
+pub fn scan_scratch_offset_div(local_size: u64, elem_size: u64, shift: u32) -> u64
+    requires {
+        (shift ≤ 7)
+        × (local_size * elem_size < U64_MOD)
+        × (local_size * elem_size + 2 ^ shift < U64_MOD)
+    }
+    ensures exact { result ≡ specs.align_up_div_spec (local_size * elem_size) shift }
+    ensures no_overlap { local_size * elem_size ≤ result }
+    ensures aligned { result % 2 ^ shift ≡ 0 }
+    ensures minimal_pad { result < local_size * elem_size + 2 ^ shift }
+{
+    let input_bytes = local_size * elem_size;
+    align_up_div(input_bytes, shift)
+}
+
+#[inline(never)]
+pub fn exclusive_scan_u64_base(inp: &[u64], out: &mut [u64], init: u64) -> u64
+    requires { length out.old ≡ length inp.now }
+    ensures len { length out.new ≡ length inp.now }
+    ensures total { result ≡ specs.scan_acc_u64 init inp.now }
+    ensures elems {
+        (i : ℕ) → i < length inp.now →
+            get_elem? out.new i ≡ Some (specs.scan_acc_u64 init (take i inp.now))
+    }
+{
+    let n = inp.len();
+    let mut acc = init;
+    let mut i: usize = 0;
+    'ex_loop: while i < n {
+        let next = acc.wrapping_add(inp[i]);
+        out[i] = acc;
+        acc = next;
+        i += 1;
+    }
+    acc
+}
+
+#[inline(never)]
+pub fn inclusive_scan_u64_base(inp: &[u64], out: &mut [u64], init: u64) -> u64
+    requires { length out.old ≡ length inp.now }
+    ensures len { length out.new ≡ length inp.now }
+    ensures total { result ≡ specs.scan_acc_u64 init inp.now }
+    ensures elems {
+        (i : ℕ) → i < length inp.now →
+            get_elem? out.new i ≡ Some (specs.scan_acc_u64 init (take (i + 1) inp.now))
+    }
+{
+    let n = inp.len();
+    let mut acc = init;
+    let mut i: usize = 0;
+    'in_loop: while i < n {
+        acc = acc.wrapping_add(inp[i]);
+        out[i] = acc;
+        i += 1;
+    }
+    acc
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_align_up_div_cases()
+        panics_only_if { ⊤ }
+    {
+        assert_eq!(align_up_div(0, 3), 0);
+        assert_eq!(align_up_div(4, 3), 8);
+        assert_eq!(align_up_div(8, 3), 8);
+        assert_eq!(align_up_div(12, 3), 16);
+        assert_eq!(align_up_div(1, 0), 1);
+        assert_eq!(align_up_div(3, 2), 4);
+        assert_eq!(align_up_div(1, 4), 16);
+        assert_eq!(align_up_div(16, 4), 16);
+        assert_eq!(align_up_div(17, 4), 32);
+        assert_eq!(scan_scratch_offset_div(3, 4, 3), 16);
+        assert_eq!(scan_scratch_offset_div(3, 1, 2), 4);
+        assert_eq!(scan_scratch_offset_div(5, 4, 4), 32);
+    }
+
+    #[test]
+    fn test_scans_base()
+        panics_only_if { ⊤ }
+    {
+        let inp: [u64; 5] = [1, 2, 3, 4, 5];
+        let mut ex = [0u64; 5];
+        let mut inc = [0u64; 5];
+        let et = exclusive_scan_u64_base(&inp[..], &mut ex[..], 10);
+        let it = inclusive_scan_u64_base(&inp[..], &mut inc[..], 10);
+        assert_eq!(et, 25);
+        assert_eq!(it, 25);
+        assert_eq!(ex[0], 10);
+        assert_eq!(ex[1], 11);
+        assert_eq!(ex[2], 13);
+        assert_eq!(ex[3], 16);
+        assert_eq!(ex[4], 20);
+        assert_eq!(inc[0], 11);
+        assert_eq!(inc[1], 13);
+        assert_eq!(inc[2], 16);
+        assert_eq!(inc[3], 20);
+        assert_eq!(inc[4], 25);
+    }
+}

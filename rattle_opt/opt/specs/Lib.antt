@@ -1,0 +1,5 @@
+from Prim.Native.Nat use ℕ
+pub from Rattle.adaptivecpp_base.specs use U64_MOD, align_up_div_spec, scan_acc_u64
+
+abbrev pub align_up_mask_spec_idem : ℕ → ℕ → ℕ
+align_up_mask_spec_idem off shift = align_up_div_spec off shift

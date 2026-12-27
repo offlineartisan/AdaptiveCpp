@@ -1,0 +1,30 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.adaptivecpp_base.crate.given use
+    exclusive_scan_u64_base-given, inclusive_scan_u64_base-given
+from Rattle.adaptivecpp_base.specs use scan_acc_u64
+from RattleGenerated.Prelude use Some, length, take, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌
+from native.List use get_elem?
+
+abbrev pub exclusive_scan_u64_base {𝓁} : exclusive_scan_u64_base-given {𝓁, _}
+exclusive_scan_u64_base = record {
+  ex_loop = λ now.
+    (now.i ≤ length now.args.inp.now)
+    × (length now.out.old ≡ length now.args.inp.now)
+    × (now.acc ≡ scan_acc_u64 now.args.init (take now.i now.args.inp.now))
+    × ((k : ℕ) → k < now.i →
+        get_elem? now.out.old k ≡ Some (scan_acc_u64 now.args.init (take k now.args.inp.now)));
+  ex_loop-measure = λ now. length now.args.inp - now.i;
+}
+
+abbrev pub inclusive_scan_u64_base {𝓁} : inclusive_scan_u64_base-given {𝓁, _}
+inclusive_scan_u64_base = record {
+  in_loop = λ now.
+    (now.i ≤ length now.args.inp.now)
+    × (length now.out.old ≡ length now.args.inp.now)
+    × (now.acc ≡ scan_acc_u64 now.args.init (take now.i now.args.inp.now))
+    × ((k : ℕ) → k < now.i →
+        get_elem? now.out.old k ≡ Some (scan_acc_u64 now.args.init (take (k + 1) now.args.inp.now)));
+  in_loop-measure = λ now. length now.args.inp - now.i;
+}

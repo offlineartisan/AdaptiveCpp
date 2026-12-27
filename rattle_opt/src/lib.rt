@@ -1,0 +1,110 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! Direct C ABI bridge exporting the proved `adaptivecpp_base` and
+//! `adaptivecpp_opt` kernels into `libadaptivecpp_rattle.so`.
+
+use adaptivecpp_base::{
+    align_up_div, exclusive_scan_u64_base, inclusive_scan_u64_base, scan_scratch_offset_div,
+};
+use adaptivecpp_opt::{
+    align_up_mask, exclusive_scan_u64_opt, inclusive_scan_u64_opt, scan_scratch_offset_mask,
+};
+
+ghost { from Rattle.adaptivecpp_base.specs use U64_MOD };
+
+#[unsafe(no_mangle)]
+pub extern "C" fn acpp_rattle_align_up_div(offset: u64, shift: u32) -> u64
+    requires { (shift ≤ 7) × (offset + 2 ^ shift < U64_MOD) }
+    ensures { result ≡ specs.align_up_div_spec offset shift }
+{
+    align_up_div(offset, shift)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn acpp_rattle_align_up_mask(offset: u64, shift: u32) -> u64
+    requires { (shift ≤ 7) × (offset + 2 ^ shift < U64_MOD) }
+    ensures { result ≡ specs.align_up_div_spec offset shift }
+{
+    align_up_mask(offset, shift)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn acpp_rattle_scan_scratch_offset_div(
+    local_size: u64,
+    elem_size: u64,
+    shift: u32,
+) -> u64
+    requires {
+        (shift ≤ 7)
+        × (local_size * elem_size < U64_MOD)
+        × (local_size * elem_size + 2 ^ shift < U64_MOD)
+    }
+    ensures { result ≡ specs.align_up_div_spec (local_size * elem_size) shift }
+{
+    scan_scratch_offset_div(local_size, elem_size, shift)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn acpp_rattle_scan_scratch_offset_mask(
+    local_size: u64,
+    elem_size: u64,
+    shift: u32,
+) -> u64
+    requires {
+        (shift ≤ 7)
+        × (local_size * elem_size < U64_MOD)
+        × (local_size * elem_size + 2 ^ shift < U64_MOD)
+    }
+    ensures { result ≡ specs.align_up_div_spec (local_size * elem_size) shift }
+{
+    scan_scratch_offset_mask(local_size, elem_size, shift)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn acpp_rattle_exclusive_scan_u64_base(
+    inp: &[u64],
+    out: &mut [u64],
+    init: u64,
+) -> u64
+    requires { length out.old ≡ length inp.now }
+    ensures { result ≡ specs.scan_acc_u64 init inp.now }
+{
+    exclusive_scan_u64_base(inp, out, init)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn acpp_rattle_exclusive_scan_u64_opt(
+    inp: &[u64],
+    out: &mut [u64],
+    init: u64,
+) -> u64
+    requires { length out.old ≡ length inp.now }
+    ensures { result ≡ specs.scan_acc_u64 init inp.now }
+{
+    exclusive_scan_u64_opt(inp, out, init)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn acpp_rattle_inclusive_scan_u64_base(
+    inp: &[u64],
+    out: &mut [u64],
+    init: u64,
+) -> u64
+    requires { length out.old ≡ length inp.now }
+    ensures { result ≡ specs.scan_acc_u64 init inp.now }
+{
+    inclusive_scan_u64_base(inp, out, init)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn acpp_rattle_inclusive_scan_u64_opt(
+    inp: &[u64],
+    out: &mut [u64],
+    init: u64,
+) -> u64
+    requires { length out.old ≡ length inp.now }
+    ensures { result ≡ specs.scan_acc_u64 init inp.now }
+{
+    inclusive_scan_u64_opt(inp, out, init)
+}

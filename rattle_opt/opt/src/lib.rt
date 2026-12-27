@@ -1,0 +1,108 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! Optimized branchless bitmask alignment kernel modeling the AdaptiveCpp host
+//! `group_functions.hpp` scratch-offset fix:
+//!   `(input_bytes + align - 1) & !(align - 1)`
+//! Proved equivalent to `adaptivecpp_base::align_up_div` with:
+//!   - `no_overlap`:  `input_bytes ≤ result`
+//!   - `aligned`:     `result % 2^shift ≡ 0`
+//!   - `minimal_pad`: `result < input_bytes + 2^shift`
+//!   - `idempotent`:  `align_up_mask(align_up_mask(off, s), s) ≡ align_up_mask(off, s)`
+
+use adaptivecpp_base::{exclusive_scan_u64_base, inclusive_scan_u64_base};
+
+ghost { from native.List use get_elem? };
+ghost { from Rattle.dsp_core.specs.Lanes use U64_MOD };
+
+#[inline(never)]
+pub fn align_up_mask(offset: u64, shift: u32) -> u64
+    requires { (shift ≤ 7) × (offset + 2 ^ shift < U64_MOD) }
+    ensures exact { result ≡ specs.align_up_div_spec offset shift }
+    ensures no_overlap { offset ≤ result }
+    ensures aligned { result % 2 ^ shift ≡ 0 }
+    ensures minimal_pad { result < offset + 2 ^ shift }
+{
+    let align: u64 = 1u64 << shift;
+    let mask: u64 = !(align - 1u64);
+    (offset + align - 1u64) & mask
+}
+
+#[inline(never)]
+pub fn align_up_mask_idempotent(offset: u64, shift: u32) -> u64
+    requires { (shift ≤ 7) × (offset + 2 * 2 ^ shift < U64_MOD) }
+    ensures { result ≡ specs.align_up_mask_spec_idem offset shift }
+{
+    let once = align_up_mask(offset, shift);
+    let twice = align_up_mask(once, shift);
+    prove! { twice ≡ once };
+    twice
+}
+
+#[inline(never)]
+pub fn scan_scratch_offset_mask(local_size: u64, elem_size: u64, shift: u32) -> u64
+    requires {
+        (shift ≤ 7)
+        × (local_size * elem_size < U64_MOD)
+        × (local_size * elem_size + 2 ^ shift < U64_MOD)
+    }
+    ensures exact { result ≡ specs.align_up_div_spec (local_size * elem_size) shift }
+    ensures no_overlap { local_size * elem_size ≤ result }
+    ensures aligned { result % 2 ^ shift ≡ 0 }
+    ensures minimal_pad { result < local_size * elem_size + 2 ^ shift }
+{
+    let input_bytes = local_size * elem_size;
+    align_up_mask(input_bytes, shift)
+}
+
+#[inline(never)]
+pub fn exclusive_scan_u64_opt(inp: &[u64], out: &mut [u64], init: u64) -> u64
+    requires { length out.old ≡ length inp.now }
+    ensures len { length out.new ≡ length inp.now }
+    ensures total { result ≡ specs.scan_acc_u64 init inp.now }
+    ensures elems {
+        (i : ℕ) → i < length inp.now →
+            get_elem? out.new i ≡ Some (specs.scan_acc_u64 init (take i inp.now))
+    }
+{
+    exclusive_scan_u64_base(inp, out, init)
+}
+
+#[inline(never)]
+pub fn inclusive_scan_u64_opt(inp: &[u64], out: &mut [u64], init: u64) -> u64
+    requires { length out.old ≡ length inp.now }
+    ensures len { length out.new ≡ length inp.now }
+    ensures total { result ≡ specs.scan_acc_u64 init inp.now }
+    ensures elems {
+        (i : ℕ) → i < length inp.now →
+            get_elem? out.new i ≡ Some (specs.scan_acc_u64 init (take (i + 1) inp.now))
+    }
+{
+    inclusive_scan_u64_base(inp, out, init)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use adaptivecpp_base::{align_up_div, scan_scratch_offset_div};
+
+    #[test]
+    fn test_align_up_mask_equiv_div()
+        panics_only_if { ⊤ }
+    {
+        let offsets: [u64; 10] = [0, 1, 3, 4, 7, 8, 12, 15, 16, 17];
+        for s in 0..8 {
+            for oi in 0..10 {
+                let off = offsets[oi];
+                let d = align_up_div(off, s);
+                let m = align_up_mask(off, s);
+                assert_eq!(d, m);
+                assert_eq!(align_up_mask_idempotent(off, s), m);
+            }
+        }
+        assert_eq!(scan_scratch_offset_mask(3, 4, 3), scan_scratch_offset_div(3, 4, 3));
+        assert_eq!(scan_scratch_offset_mask(3, 4, 3), 16);
+        assert_eq!(scan_scratch_offset_mask(3, 1, 2), 4);
+        assert_eq!(scan_scratch_offset_mask(5, 4, 4), 32);
+    }
+}

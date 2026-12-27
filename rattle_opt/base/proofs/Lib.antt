@@ -1,0 +1,69 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_set_other, at_set_same, take_next
+use Rattle.adaptivecpp_base.crate.needs as needs
+from Rattle.adaptivecpp_base.specs use U64_MOD, align_up_div_spec, scan_acc_u64
+from RattleGenerated.Prelude use
+    List, Some, [], inl, inr, length, refl, take, ℕ, ◌%◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌,
+    ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from native.Bits use two-pow-le-two-pow, two-pow-pos
+from native.List use get_elem?, length-set, take-length
+from native.Nat use div-add-mod', mod-eq_of_lt, mod-lt, mul-mod_left
+from std.List use append-nil, append_assoc
+from std.Path use ap, sym, ◌∙◌
+
+scan_acc_append : (acc : ℕ) (xs ys : List ℕ)
+    → scan_acc_u64 acc (xs ++ ys) ≡ scan_acc_u64 (scan_acc_u64 acc xs) ys
+scan_acc_append _ [] _ = refl
+scan_acc_append acc (x ∷ xs) ys = scan_acc_append ((acc + x) % U64_MOD) xs ys
+
+pub scan_acc_take_len : (init : ℕ) (xs : List ℕ) (n : ℕ)
+    → n ≡ length xs → scan_acc_u64 init (take n xs) ≡ scan_acc_u64 init xs
+scan_acc_take_len init xs n h =
+    ap (λ k. scan_acc_u64 init (take k xs)) h ∙ ap (scan_acc_u64 init) (take-length xs)
+
+pub scan_acc_take_next : (init : ℕ) (xs : List ℕ) (i x : ℕ)
+    → get_elem? xs i ≡ Some x
+    → scan_acc_u64 init (take (i + 1) xs) ≡ (scan_acc_u64 init (take i xs) + x) % U64_MOD
+scan_acc_take_next init xs i x h =
+    ap (scan_acc_u64 init) (take_next xs i h)
+    ∙ scan_acc_append init (take i xs) [ x ]
+
+pub pow2_le_128_pos : (s : ℕ) → s ≤ 7 → (0 < 2 ^ s) × (2 ^ s ≤ 128)
+pow2_le_128_pos s hs =
+    let hp = two-pow-pos s in
+    let hl : 2 ^ s ≤ 2 ^ 7 = two-pow-le-two-pow s 7 hs in
+    (hp, omega hl)
+
+pub align_up_div_props : (off s : ℕ) → s ≤ 7
+    → (off ≤ align_up_div_spec off s)
+    × (align_up_div_spec off s % 2 ^ s ≡ 0)
+    × (align_up_div_spec off s < off + 2 ^ s)
+align_up_div_props off s hs =
+    let pb = pow2_le_128_pos s hs in
+    let a = 2 ^ s in
+    let ha_pos : 0 < a = pb.0 in
+    let num = off + a - 1 in
+    let dm : (num / a) * a + num % a ≡ num = div-add-mod' num a in
+    let hr_lt : num % a < a = mod-lt num ha_pos in
+    let h_ge : off ≤ (num / a) * a = omega (ha_pos, dm, hr_lt) in
+    let h_lt : (num / a) * a < off + a = omega (ha_pos, dm, hr_lt) in
+    let h_mod : ((num / a) * a) % a ≡ 0 = mul-mod_left (num / a) a in
+    (h_ge, h_mod, h_lt)
+
+pub ruleset default_tactic = (
+    auto,
+    append-nil,
+    append_assoc,
+    length-set,
+    take-length,
+    at_set_same,
+    at_set_other,
+    scan_acc_take_len,
+    scan_acc_take_next,
+    pow2_le_128_pos,
+    align_up_div_props
+)

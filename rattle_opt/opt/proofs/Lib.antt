@@ -1,0 +1,87 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use bit_and, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.dsp_core.specs.Lemmas.Fixed24 use bit_and_clear_low_bits
+from Rattle.adaptivecpp_opt.specs use U64_MOD, align_up_div_spec
+from native.Bits use two-pow-le-two-pow, two-pow-pos
+from Rattle.adaptivecpp_opt.crate.needs use
+    align_up_mask-returns-clause-aligned-goal,
+    align_up_mask-returns-clause-exact-goal,
+    align_up_mask-returns-clause-no_overlap-goal
+from native.Nat use div-add-mod', div-lt_iff_lt-mul, le-div_iff_mul-le, mod-eq_of_lt, mod-lt, mul-mod_left
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+
+pub pow2_le_128_opt : (s : ℕ) → s ≤ 7 → (0 < 2 ^ s) × (2 ^ s ≤ 128)
+pow2_le_128_opt s hs = (two-pow-pos s, omega (two-pow-le-two-pow s 7 hs))
+
+pub align_up_div_props_opt : (off s : ℕ) → s ≤ 7
+    → (off ≤ align_up_div_spec off s)
+    × (align_up_div_spec off s % 2 ^ s ≡ 0)
+    × (align_up_div_spec off s < off + 2 ^ s)
+align_up_div_props_opt off s hs =
+    let a = 2 ^ s in
+    let ha_pos : 0 < a = (pow2_le_128_opt s hs).0 in
+    let num = off + a - 1 in
+    let dm : (num / a) * a + num % a ≡ num = div-add-mod' num a in
+    let hr_lt : num % a < a = mod-lt num ha_pos in
+    (omega (ha_pos, dm, hr_lt), mul-mod_left (num / a) a, omega (ha_pos, dm, hr_lt))
+
+pub align_up_mask_eq_div : (off s : ℕ) → s ≤ 7 → off + 2 ^ s < U64_MOD
+    → bit_and (off + 2 ^ s - 1) (U64_MOD - 2 ^ s) ≡ align_up_div_spec off s
+align_up_mask_eq_div off s hs hbound =
+    bit_and_clear_low_bits 64 s (off + 2 ^ s - 1) (omega hs) (omega (hbound, (pow2_le_128_opt s hs).0))
+
+pub align_up_div_idempotent : (off s : ℕ) → s ≤ 7
+    → align_up_div_spec (align_up_div_spec off s) s ≡ align_up_div_spec off s
+align_up_div_idempotent off s hs =
+    let pr = align_up_div_props_opt off s hs in
+    let ha_pos = (pow2_le_128_opt s hs).0 in
+    let pr2 = align_up_div_props_opt (align_up_div_spec off s) s hs in
+    let a = 2 ^ s in
+    let y = align_up_div_spec off s in
+    let y2 = align_up_div_spec y s in
+    let dm1 : (y / a) * a + y % a ≡ y = div-add-mod' y a in
+    let dm2 : (y2 / a) * a + y2 % a ≡ y2 = div-add-mod' y2 a in
+    let e1 : (y / a) * a ≡ y = omega (pr.1, dm1) in
+    let e2 : (y2 / a) * a ≡ y2 = omega (pr2.1, dm2) in
+    let hle_q : y / a ≤ y2 / a = (le-div_iff_mul-le ha_pos).1 (omega (e1, pr2.0)) in
+    let hlt_q : y2 / a < y / a + 1 = (div-lt_iff_lt-mul ha_pos).1 (omega (e1, pr2.2, ha_pos)) in
+    let heq_q : y2 / a ≡ y / a = omega (hle_q, hlt_q) in
+    sym e2 ∙ ap (λ q. q * a) heq_q ∙ e1
+
+pub ruleset default_tactic = (
+    auto,
+    pow2_le_128_opt,
+    align_up_div_props_opt,
+    align_up_mask_eq_div,
+    align_up_div_idempotent
+)
+
+pub align_up_mask-returns-clause-exact {𝓁} : align_up_mask-returns-clause-exact-goal {𝓁}
+align_up_mask-returns-clause-exact known =
+    let pb = pow2_le_128_opt known.args.shift known.requires.0 in
+    let hlt_u64 : 1 * 2 ^ known.args.shift < 2 ^ 64 = omega pb.1 in
+    let hmod_eq : (1 * 2 ^ known.args.shift) % 2 ^ 64 ≡ 1 * 2 ^ known.args.shift = mod-eq_of_lt hlt_u64 in
+    let halign : known.align.result ≡ 2 ^ known.args.shift =
+        known.align.is ∙ omega hmod_eq in
+    let hmask : known.mask.result ≡ U64_MOD - 2 ^ known.args.shift =
+        known.mask.is ∙ omega (halign, pb.0) in
+    let hx : known.args.offset + known.align.result - 1 ≡ known.args.offset + 2 ^ known.args.shift - 1 =
+        ap (λ a. known.args.offset + a - 1) halign in
+    ap (λ x. bit_and x known.mask.result) hx
+    ∙ ap (λ m. bit_and (known.args.offset + 2 ^ known.args.shift - 1) m) hmask
+    ∙ align_up_mask_eq_div known.args.offset known.args.shift known.requires.0 known.requires.1
+
+pub align_up_mask-returns-clause-no_overlap {𝓁} : align_up_mask-returns-clause-no_overlap-goal {𝓁}
+align_up_mask-returns-clause-no_overlap known =
+    let eq = align_up_mask-returns-clause-exact known in
+    let pr = align_up_div_props_opt known.args.offset known.args.shift known.requires.0 in
+    omega (eq, pr.0)
+
+pub align_up_mask-returns-clause-aligned {𝓁} : align_up_mask-returns-clause-aligned-goal {𝓁}
+align_up_mask-returns-clause-aligned known =
+    let eq = align_up_mask-returns-clause-exact known in
+    let pr = align_up_div_props_opt known.args.offset known.args.shift known.requires.0 in
+    ap (λ x. x % 2 ^ known.args.shift) eq ∙ pr.1
